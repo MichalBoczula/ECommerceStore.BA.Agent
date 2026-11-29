@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.12.18"
+      - run: uv python install
+      - run: bash scripts/ci.sh
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build the BA agent image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ecommerce-store-ba-agent:ci
+
+      - name: Smoke-test the built image
+        run: bash scripts/smoke-image.sh ecommerce-store-ba-agent:ci
+
+      - name: Scan the BA agent image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ecommerce-store-ba-agent:ci
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: Record the scanned image identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_id="$(docker image inspect --format '{{.Id}}' ecommerce-store-ba-agent:ci)"
+          test -n "$image_id"
+          printf 'SCANNED_IMAGE_ID=%s\n' "$image_id" >> "$GITHUB_ENV"
+          printf 'Scanned image ID: %s\n' "$image_id" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log in to Docker Hub
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKER_USER }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+      - name: Publish the scanned BA agent image
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          DOCKER_USER: ${{ secrets.DOCKER_USER }}
+        run: |
+          set -euo pipefail
+          image="docker.io/${DOCKER_USER}/ecommerce-store-ba-agent"
+          sha_tag="${image}:${GITHUB_SHA}"
+          test "$SCANNED_IMAGE_ID" = "$(docker image inspect --format '{{.Id}}' ecommerce-store-ba-agent:ci)"
+
+          docker tag ecommerce-store-ba-agent:ci "$sha_tag"
+          test "$SCANNED_IMAGE_ID" = "$(docker image inspect --format '{{.Id}}' "$sha_tag")"
+          docker push "$sha_tag" | tee "$RUNNER_TEMP/ba-agent-push-sha.log"
+          sha_digest="$(awk '/digest: sha256:/ { digest=$3 } END { print digest }' "$RUNNER_TEMP/ba-agent-push-sha.log")"
+          [[ "$sha_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+
+          if [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            latest_tag="${image}:latest"
+            docker tag ecommerce-store-ba-agent:ci "$latest_tag"
+            test "$SCANNED_IMAGE_ID" = "$(docker image inspect --format '{{.Id}}' "$latest_tag")"
+            docker push "$latest_tag" | tee "$RUNNER_TEMP/ba-agent-push-latest.log"
+            latest_digest="$(awk '/digest: sha256:/ { digest=$3 } END { print digest }' "$RUNNER_TEMP/ba-agent-push-latest.log")"
+            test "$sha_digest" = "$latest_digest"
+          fi
+
+          mkdir -p artifacts
+          jq -n --arg image "${image}@${sha_digest}" --arg commit "$GITHUB_SHA" \
+            '{application: "ba-agent", imageReference: $image, commitSha: $commit}' > artifacts/image-reference.json
+          printf 'Published `%s@%s` from scanned image `%s`.\n' \
+            "$image" "$sha_digest" "$SCANNED_IMAGE_ID" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        with:
+          name: image-reference
+          path: artifacts/image-reference.json
+          if-no-files-found: error
