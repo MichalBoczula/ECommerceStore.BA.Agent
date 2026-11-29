@@ -1,0 +1,28 @@
+{
+  "title": "Create a mobile phone in the product catalog",
+  "actors": [
+    {"id": "client", "name": "API client"},
+    {"id": "products", "name": "Products API"}
+  ],
+  "steps": [
+    {"id": "submit", "actorId": "client", "kind": "start", "label": "Submit POST /mobile-phones", "sourceIds": ["openapi"]},
+    {"id": "validate", "actorId": "products", "kind": "decision", "label": "Is the phone valid?", "sourceIds": ["openapi", "validation"]},
+    {"id": "created", "actorId": "products", "kind": "end", "label": "Return the created phone and Location", "sourceIds": ["bdd"]},
+    {"id": "rejected", "actorId": "products", "kind": "end", "label": "Reject the invalid phone", "sourceIds": ["validation"]}
+  ],
+  "transitions": [
+    {"fromId": "submit", "toId": "validate", "kind": "main", "condition": "", "sourceIds": ["openapi"]},
+    {"fromId": "validate", "toId": "created", "kind": "main", "condition": "Valid request", "sourceIds": ["bdd"]},
+    {"fromId": "validate", "toId": "rejected", "kind": "exception", "condition": "Blank phone name", "sourceIds": ["validation"]}
+  ],
+  "acceptanceCriteria": [
+    {
+      "title": "Valid create returns the saved phone",
+      "given": "A valid phone request",
+      "when": "The client posts it to /mobile-phones",
+      "then": "The BDD scenario verifies HTTP 201 and a Location that resolves to the saved phone",
+      "sourceIds": ["bdd"]
+    }
+  ],
+  "openQuestions": ["What HTTP error does the API return if validation rejects a blank name?"]
+}

@@ -11,6 +11,7 @@ FROM python:3.14.7-slim-bookworm
 RUN useradd --uid 10001 --create-home agent
 WORKDIR /app
 ENV PATH="/app/.venv/bin:${PATH}" \
+    OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false \
     PYTHONNOUSERSITE=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
