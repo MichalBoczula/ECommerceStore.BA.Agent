@@ -48,7 +48,12 @@ The tests use a simulated Foundry response and an in-memory span exporter, so th
 
 ## CI and Docker Hub
 
-GitHub Actions runs Ruff and pytest, builds the wheel and the `linux/amd64` image, smoke-tests the image offline, and scans it with Trivy. Fixable high or critical vulnerabilities block publication. Pull requests run the verification steps. Pushes and manual runs on `main` publish the verified image to `docker.io/<DOCKER_USER>/ecommerce-store-ba-agent` with the commit SHA as its tag. Pushes also update `latest`.
+GitHub Actions runs four jobs in order.
+
+1. **Test and package** runs Ruff, pytest, and the wheel build.
+2. **Build image** builds the `linux/amd64` image and uploads its archive.
+3. **Smoke test and scan** verifies the archive checksum, smoke-tests the image offline, and scans it with Trivy. Fixable high or critical vulnerabilities block publication.
+4. **Publish to Docker Hub** verifies the archive checksum and the scanned image ID, then publishes the image to `docker.io/<DOCKER_USER>/ecommerce-store-ba-agent` with the commit SHA as its tag. This job runs for pushes and manual runs on `main`. Pushes also update `latest`.
 
 Set `DOCKER_USER` and `DOCKER_TOKEN` as GitHub Actions secrets for this repository to enable publication. Use the `imageReference` value in the `image-reference` workflow artifact to deploy the immutable Docker Hub digest.
 
