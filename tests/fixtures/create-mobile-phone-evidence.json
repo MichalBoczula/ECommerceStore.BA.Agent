@@ -1,0 +1,73 @@
+{
+  "knowledgeEvidence": {
+    "schemaVersion": 1,
+    "service": "products",
+    "snapshotId": "v1-838bfd35950d4a1a1a0b",
+    "contract": {
+      "type": "api_contract",
+      "title": "Create mobile phone",
+      "method": "POST",
+      "path": "/mobile-phones",
+      "operationId": "CreateMobilePhone",
+      "mediaType": "application/json",
+      "requestSchema": {"type": "object", "required": ["commonDescription"]},
+      "referenceSchemas": {},
+      "exampleRequest": null,
+      "exampleOrigin": "unavailable",
+      "exampleSchemaValid": null,
+      "sourceIds": ["openapi"]
+    },
+    "scenarios": [
+      {
+        "type": "scenario",
+        "title": "Creating a phone stores an active catalogue entry and its first history snapshot",
+        "content": "Given a valid phone request, when the client creates the phone, then the operation returns 201, the Location resolves to the saved phone, and an initial history snapshot exists.",
+        "executionStatus": "passed",
+        "sourceIds": ["bdd"]
+      }
+    ],
+    "validationRules": [
+      {
+        "field": "commonDescription.name",
+        "description": "Name cannot be null or whitespace.",
+        "sourceIds": ["validation"]
+      }
+    ],
+    "sources": [
+      {
+        "id": "openapi",
+        "service": "products",
+        "snapshotId": "v1-838bfd35950d4a1a1a0b",
+        "title": "Create mobile phone",
+        "url": "https://example.test/livedoc/v1/products/openapi.json",
+        "path": "sources/openapi.json#/paths/~1mobile-phones/post",
+        "commitSha": "fixture-revision",
+        "bundleSha256": "fixture-bundle"
+      },
+      {
+        "id": "validation",
+        "service": "products",
+        "snapshotId": "v1-838bfd35950d4a1a1a0b",
+        "title": "MobilePhonesValidationPolicy",
+        "url": "https://example.test/livedoc/v1/products/validation-policies.json",
+        "path": "sources/validation-policies.json#/3",
+        "commitSha": "fixture-revision",
+        "bundleSha256": "fixture-bundle"
+      },
+      {
+        "id": "bdd",
+        "service": "products",
+        "snapshotId": "v1-838bfd35950d4a1a1a0b",
+        "title": "Creating a phone stores an active catalogue entry and its first history snapshot",
+        "url": "https://example.test/livedoc/v1/products/allure/#behaviors",
+        "path": "allure-results/create-mobile-phone-result.json",
+        "commitSha": "fixture-revision",
+        "bundleSha256": "fixture-bundle"
+      }
+    ],
+    "missingEvidence": [],
+    "limitations": ["No request example is available."],
+    "knowledgeRequestIds": ["fixture-knowledge-request"]
+  },
+  "jiraRequirements": null
+}
