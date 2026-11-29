@@ -182,12 +182,21 @@ def test_accepts_ba_api_messages_and_preserves_jira_evidence(draft: dict[str, An
     assert result["status"] == "completed"
 
 
-@pytest.mark.parametrize("defect", ["invalid_source_reference", "invalid_schema"])
-def test_rejects_invalid_model_draft(defect: str, draft: dict[str, Any], spans: InMemorySpanExporter) -> None:
-    if defect == "invalid_source_reference":
-        draft["acceptanceCriteria"][0]["sourceIds"] = ["unknown-source"]
-    else:
-        draft["steps"].pop()
+@pytest.mark.parametrize(
+    ("field", "key", "value", "defect"),
+    [
+        ("acceptanceCriteria", "sourceIds", ["unknown-source"], "invalid_source_reference"),
+        ("description", "sourceIds", ["unknown-source"], "invalid_source_reference"),
+        ("validationRules", "sourceIds", ["unknown-source"], "invalid_source_reference"),
+        ("validationRules", "stepId", "submit", "invalid_schema"),
+        ("steps", "actionType", None, "invalid_schema"),
+        ("steps", "id", "unknown-step", "invalid_schema"),
+    ],
+)
+def test_rejects_invalid_model_draft(
+    field: str, key: str, value: object, defect: str, draft: dict[str, Any], spans: InMemorySpanExporter
+) -> None:
+    draft[field][0][key] = value
 
     with agent(lambda _request: model_response(draft)) as server:
         result = post_draft(server).json()

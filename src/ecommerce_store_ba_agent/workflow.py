@@ -139,7 +139,9 @@ class DraftWorkflow:
         ) as span:
             try:
                 draft = ProcessDraft.model_validate_json(text)
-            except ValidationError:
+                if draft.description is None:
+                    raise ValueError("Expected a documented process draft.")
+            except ValidationError, ValueError:
                 _mark_failed(span, "invalid_schema")
                 raise DraftError("invalid_schema") from None
             try:
