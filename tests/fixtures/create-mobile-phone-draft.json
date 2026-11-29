@@ -5,10 +5,10 @@
     {"id": "products", "name": "Products API"}
   ],
   "steps": [
-    {"id": "submit", "actorId": "client", "kind": "start", "label": "Submit POST /mobile-phones", "sourceIds": ["openapi"]},
-    {"id": "validate", "actorId": "products", "kind": "decision", "label": "Is the phone valid?", "sourceIds": ["openapi", "validation"]},
-    {"id": "created", "actorId": "products", "kind": "end", "label": "Return the created phone and Location", "sourceIds": ["bdd"]},
-    {"id": "rejected", "actorId": "products", "kind": "end", "label": "Reject the invalid phone", "sourceIds": ["validation"]}
+    {"id": "submit", "actorId": "client", "kind": "start", "actionType": "request", "label": "Submit POST /mobile-phones", "sourceIds": ["openapi"]},
+    {"id": "validate", "actorId": "products", "kind": "decision", "actionType": "validation", "label": "Is the phone valid?", "sourceIds": ["openapi", "validation"]},
+    {"id": "created", "actorId": "products", "kind": "end", "actionType": "response", "label": "Return the created phone and Location", "sourceIds": ["bdd"]},
+    {"id": "rejected", "actorId": "products", "kind": "end", "actionType": "response", "label": "Reject the invalid phone", "sourceIds": ["validation"]}
   ],
   "transitions": [
     {"fromId": "submit", "toId": "validate", "kind": "main", "condition": "", "sourceIds": ["openapi"]},
@@ -24,5 +24,12 @@
       "sourceIds": ["bdd"]
     }
   ],
-  "openQuestions": ["What HTTP error does the API return if validation rejects a blank name?"]
+  "openQuestions": ["What HTTP error does the API return if validation rejects a blank name?"],
+  "description": [
+    {"text": "The client submits a phone to the Products API.", "sourceIds": ["openapi"]},
+    {"text": "A valid request creates a phone and returns HTTP 201 with a Location for the saved record.", "sourceIds": ["bdd"]}
+  ],
+  "validationRules": [
+    {"stepId": "validate", "field": "commonDescription.name", "rule": "Must contain non-whitespace text", "onFailure": null, "evidence": "documented", "sourceIds": ["validation"]}
+  ]
 }

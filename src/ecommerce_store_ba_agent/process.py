@@ -1,8 +1,11 @@
 from collections import defaultdict
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
+
+type ActionType = Literal["request", "validation", "decision", "persistence", "response", "other"]
+type NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class ProcessModel(BaseModel):
@@ -20,6 +23,7 @@ class Step(ProcessModel):
     kind: Literal["start", "task", "decision", "end"]
     label: str
     source_ids: list[str]
+    action_type: ActionType | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Transition(ProcessModel):
@@ -38,6 +42,20 @@ class AcceptanceCriterion(ProcessModel):
     source_ids: list[str]
 
 
+class DescriptionItem(ProcessModel):
+    text: NonBlank
+    source_ids: list[str]
+
+
+class ValidationRule(ProcessModel):
+    step_id: str
+    field: NonBlank
+    rule: NonBlank
+    on_failure: NonBlank | None
+    evidence: Literal["documented", "verified_by_bdd"]
+    source_ids: list[str]
+
+
 class ProcessDraft(ProcessModel):
     title: str
     actors: list[Actor]
@@ -45,6 +63,10 @@ class ProcessDraft(ProcessModel):
     transitions: list[Transition]
     acceptance_criteria: list[AcceptanceCriterion]
     open_questions: list[str]
+    description: Annotated[list[DescriptionItem], Field(min_length=1)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    validation_rules: list[ValidationRule] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_graph(self) -> Self:
@@ -84,10 +106,34 @@ class ProcessDraft(ProcessModel):
                 raise ValueError("Start and task steps need a single successor.")
         if _reachable(set(starts), outgoing) != set(steps) or _reachable(ends, incoming) != set(steps):
             raise ValueError("Every step must be reachable from the start and lead to an end.")
+        self._validate_documentation()
         return self
 
+    def _validate_documentation(self) -> None:
+        if (
+            self.description is None
+            and self.validation_rules is None
+            and all(step.action_type is None for step in self.steps)
+        ):
+            return
+        if (
+            self.description is None
+            or self.validation_rules is None
+            or any(step.action_type is None for step in self.steps)
+        ):
+            raise ValueError("A documented draft needs a description, validation rules, and an action type per step.")
+        validation_steps = {step.id for step in self.steps if step.action_type == "validation"}
+        if any(rule.step_id not in validation_steps for rule in self.validation_rules):
+            raise ValueError("Every validation rule must refer to a validation step.")
+
     def check_sources(self, source_ids: set[str]) -> None:
-        for item in [*self.steps, *self.transitions, *self.acceptance_criteria]:
+        for item in [
+            *self.steps,
+            *self.transitions,
+            *self.acceptance_criteria,
+            *(self.description or []),
+            *(self.validation_rules or []),
+        ]:
             if not item.source_ids or not set(item.source_ids) <= source_ids:
                 raise ValueError("Process claims must cite sources from the captured input.")
 
