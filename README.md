@@ -41,12 +41,16 @@ When deploying, connect the Foundry project to Application Insights backed by `l
 ## Check the project
 
 ```sh
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked pytest
+bash scripts/ci.sh
 ```
 
 The tests use a simulated Foundry response and an in-memory span exporter, so they run without Azure credentials.
+
+## CI and Docker Hub
+
+GitHub Actions runs Ruff and pytest, builds the wheel and the `linux/amd64` image, smoke-tests the image offline, and scans it with Trivy. Fixable high or critical vulnerabilities block publication. Pull requests run the verification steps. Pushes and manual runs on `main` publish the verified image to `docker.io/<DOCKER_USER>/ecommerce-store-ba-agent` with the commit SHA as its tag. Pushes also update `latest`.
+
+Set `DOCKER_USER` and `DOCKER_TOKEN` as GitHub Actions secrets for this repository to enable publication. Use the `imageReference` value in the `image-reference` workflow artifact to deploy the immutable Docker Hub digest.
 
 ## Run the container
 
