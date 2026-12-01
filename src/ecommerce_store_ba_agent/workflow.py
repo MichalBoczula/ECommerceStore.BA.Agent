@@ -1,3 +1,4 @@
+from asyncio import timeout
 from dataclasses import dataclass
 from importlib.resources import files
 from json import dumps
@@ -14,6 +15,7 @@ from .contracts import DraftRequest
 from .process import ProcessDraft
 
 tracer = get_tracer(__name__)
+MODEL_TIMEOUT_SECONDS = 105.0
 type IncompleteReason = Literal["max_output_tokens", "content_filter"]
 
 
@@ -81,14 +83,19 @@ class DraftWorkflow:
             "ba.model_call", record_exception=False, set_status_on_exception=False
         ) as span:
             span.set_attribute("gen_ai.request.model", self.model)
+            span.set_attribute("ba.model_timeout_seconds", MODEL_TIMEOUT_SECONDS)
             try:
-                response = await self._client.responses.create(
-                    model=self.model,
-                    instructions=self._instructions,
-                    input=[{"type": "message", "role": "user", "content": request.model_dump_json(by_alias=True)}],
-                    max_output_tokens=self._max_output_tokens,
-                    store=False,
-                )
+                async with timeout(MODEL_TIMEOUT_SECONDS):
+                    response = await self._client.responses.create(
+                        model=self.model,
+                        instructions=self._instructions,
+                        input=[{"type": "message", "role": "user", "content": request.model_dump_json(by_alias=True)}],
+                        max_output_tokens=self._max_output_tokens,
+                        store=False,
+                    )
+            except TimeoutError, APITimeoutError:
+                _mark_failed(span, "model_timeout")
+                raise DraftError("model_timeout") from None
             except APIStatusError as error:
                 span.set_attribute("http.response.status_code", error.status_code)
                 if error.request_id:
@@ -96,11 +103,7 @@ class DraftWorkflow:
                 _mark_failed(span, "model_http_error")
                 raise DraftError("model_http_error") from None
             except (AzureError, OpenAIError) as error:
-                code = "model_unavailable"
-                if isinstance(error, APITimeoutError):
-                    code = "model_timeout"
-                elif isinstance(error, APIConnectionError):
-                    code = "model_connection_error"
+                code = "model_connection_error" if isinstance(error, APIConnectionError) else "model_unavailable"
                 _mark_failed(span, code)
                 raise DraftError(code) from None
 

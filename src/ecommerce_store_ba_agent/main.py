@@ -18,7 +18,7 @@ from azure.ai.projects.aio import AIProjectClient
 from azure.identity.aio import DefaultAzureCredential
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator
 
-from .workflow import DraftError, DraftWorkflow
+from .workflow import MODEL_TIMEOUT_SECONDS, DraftError, DraftWorkflow
 
 
 class Settings(BaseModel):
@@ -116,7 +116,7 @@ async def serve() -> None:
     async with (
         DefaultAzureCredential() as credential,
         AIProjectClient(endpoint=str(settings.project_endpoint).rstrip("/"), credential=credential) as project,
-        project.get_openai_client(timeout=75.0, max_retries=0) as client,
+        project.get_openai_client(timeout=MODEL_TIMEOUT_SECONDS, max_retries=0) as client,
     ):
         workflow = DraftWorkflow(client, settings.model_deployment, settings.max_output_tokens)
         app = create_app(workflow, export_telemetry=bool(getenv("APPLICATIONINSIGHTS_CONNECTION_STRING")))

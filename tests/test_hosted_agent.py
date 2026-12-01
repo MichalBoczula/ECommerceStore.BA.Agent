@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 from azure.ai.projects.aio import AIProjectClient
 from azure.core.credentials import AccessToken
-from httpx2 import AsyncClient, MockTransport, Request, Response
+from httpx2 import AsyncClient, MockTransport, ReadTimeout, Request, Response
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -252,3 +252,17 @@ def test_records_provider_http_status_and_request_id(
     assert model.attributes["ba.provider_request_id"] == "provider-request-403"
     assert not model.events
     assert "private upstream error detail" not in response.text + caplog.text
+
+
+def test_reports_model_timeout_without_retry(spans: InMemorySpanExporter) -> None:
+    upstream = Mock(side_effect=ReadTimeout("upstream request expired"))
+    with agent(upstream) as server:
+        result = post_draft(server).json()
+
+    upstream.assert_called_once()
+    assert result["status"] == "failed"
+    assert result["metadata"]["ba_error_code"] == "model_timeout"
+    assert not result["output"]
+    model = next(span for span in spans.get_finished_spans() if span.name == "ba.model_call")
+    assert model.attributes and model.attributes["ba.error_code"] == "model_timeout"
+    assert model.attributes["ba.model_timeout_seconds"] == 105.0
