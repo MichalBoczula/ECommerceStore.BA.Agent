@@ -12,6 +12,7 @@ from opentelemetry.trace import Span, StatusCode, get_tracer
 from pydantic import ValidationError
 
 from .contracts import DraftRequest
+from .diagnostics import ValidationIssue
 from .process import ProcessDraft
 
 tracer = get_tracer(__name__)
@@ -20,8 +21,11 @@ type IncompleteReason = Literal["max_output_tokens", "content_filter"]
 
 
 class DraftError(Exception):
-    def __init__(self, code: str, *, incomplete_reason: IncompleteReason | None = None) -> None:
+    def __init__(
+        self, code: str, *, issue: ValidationIssue | None = None, incomplete_reason: IncompleteReason | None = None
+    ) -> None:
         self.code = code
+        self.issue = issue
         self.incomplete_reason = incomplete_reason
         super().__init__(code)
 
@@ -72,6 +76,8 @@ class DraftWorkflow:
                 draft = self._validate_draft(response.output_text, request.source_ids())
             except DraftError as error:
                 _mark_failed(span, error.code)
+                if error.issue:
+                    error.issue.record(span)
                 raise
 
             span.set_attribute("ba.outcome", "draft_generated")
@@ -142,11 +148,14 @@ class DraftWorkflow:
         ) as span:
             try:
                 draft = ProcessDraft.model_validate_json(text)
-                if draft.description is None:
-                    raise ValueError("Expected a documented process draft.")
-            except ValidationError, ValueError:
+            except ValidationError as exc:
+                issue = ValidationIssue.from_error(exc)
+            else:
+                issue = ValidationIssue("description", "missing", 1) if draft.description is None else None
+            if issue:
+                issue.record(span)
                 _mark_failed(span, "invalid_schema")
-                raise DraftError("invalid_schema") from None
+                raise DraftError("invalid_schema", issue=issue)
             try:
                 draft.check_sources(source_ids)
             except ValueError:

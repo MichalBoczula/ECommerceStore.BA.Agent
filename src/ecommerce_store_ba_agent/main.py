@@ -76,7 +76,8 @@ async def _failed_response(
         yield stream.emit_incomplete(reason=error.incomplete_reason)
     else:
         yield stream.emit_failed(
-            message="The agent could not generate a validated BA draft.", metadata={"ba_error_code": error.code}
+            message="The agent could not generate a validated BA draft.",
+            metadata={"ba_error_code": error.code, **(error.issue.metadata() if error.issue else {})},
         )
 
 

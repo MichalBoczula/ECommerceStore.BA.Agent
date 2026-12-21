@@ -69,3 +69,14 @@ docker run --rm --platform linux/amd64 -p 8088:8088 \
 ```
 
 The container can serve readiness with the project configuration. Live model calls also require an Azure credential available inside the container.
+
+### Diagnose a rejected draft
+
+For `invalid_schema`, inspect `ba.generate_draft` or `ba.validate_draft`. The attributes
+`ba.validation.path`, `ba.validation.kind` and `ba.validation.count` describe the first
+failure and the total number of validation errors. The Responses failure metadata
+carries the same values as strings in `ba_validation_path`, `ba_validation_kind`
+and `ba_validation_count`. Paths use zero-based indexes. For example, `steps.0.label`
+with `missing` means the first step lacks a label. Graph checks use `root` and a
+rule code such as `transition_endpoint`. Unknown keys are masked. Never log the
+model output, validation messages, or the evidence to investigate these failures.
