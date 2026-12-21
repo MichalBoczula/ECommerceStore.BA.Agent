@@ -266,3 +266,67 @@ def test_reports_model_timeout_without_retry(spans: InMemorySpanExporter) -> Non
     model = next(span for span in spans.get_finished_spans() if span.name == "ba.model_call")
     assert model.attributes and model.attributes["ba.error_code"] == "model_timeout"
     assert model.attributes["ba.model_timeout_seconds"] == 105.0
+
+
+def test_schema_metadata_is_bounded_and_redacted(draft: dict[str, Any], spans: InMemorySpanExporter) -> None:
+    draft["steps"][0]["kind"] = "private-value"
+    draft["steps"][1]["private-key"] = "other-value"
+    with agent(lambda _request: model_response(draft)) as server:
+        result = post_draft(server).json()
+    assert result["metadata"] == {
+        "ba_error_code": "invalid_schema",
+        "ba_validation_kind": "literal_error",
+        "ba_validation_path": "steps.0.kind",
+        "ba_validation_count": "2",
+    }
+    for span in spans.get_finished_spans():
+        if span.name in {"ba.validate_draft", "ba.generate_draft"}:
+            assert span.attributes and span.attributes["ba.validation.path"] == "steps.0.kind"
+            assert span.attributes["ba.validation.count"] == 2
+        assert "private-" not in str(span.attributes)
+    assert "private-" not in str(result)
+
+
+def test_extra_field_names_are_redacted(draft: dict[str, Any]) -> None:
+    draft["private-key"] = "private-value"
+    with agent(lambda _request: model_response(draft)) as server:
+        result = post_draft(server).json()
+    assert result["metadata"]["ba_validation_path"] == "unknown"
+    assert result["metadata"]["ba_validation_kind"] == "extra_forbidden"
+    assert "private-" not in str(result)
+
+
+def test_reports_graph_rule_without_id(draft: dict[str, Any]) -> None:
+    draft["transitions"][0]["toId"] = "private-target"
+    with agent(lambda _request: model_response(draft)) as server:
+        result = post_draft(server).json()
+    assert result["metadata"]["ba_validation_kind"] == "transition_endpoint"
+    assert result["metadata"]["ba_validation_path"] == "root"
+    assert "private-target" not in str(result)
+
+
+def test_catalog_get_reports_missing_step_field() -> None:
+    evidence = {
+        "knowledgeEvidence": {
+            "service": "products",
+            "snapshotId": "catalog",
+            "contract": {"type": "api_contract", "method": "GET", "path": "/mobile-phones"},
+            "sources": [{"id": "openapi", "service": "products", "snapshotId": "catalog"}],
+        }
+    }
+    incomplete = {
+        "title": "List mobile phones",
+        "actors": [],
+        "transitions": [],
+        "acceptanceCriteria": [],
+        "openQuestions": [],
+        "steps": [{"id": "list", "actorId": "api", "kind": "task", "sourceIds": ["openapi"]}],
+    }
+    with agent(lambda _request: model_response(incomplete)) as server:
+        result = post_draft(server, dumps(evidence)).json()
+    assert result["metadata"] == {
+        "ba_error_code": "invalid_schema",
+        "ba_validation_path": "steps.0.label",
+        "ba_validation_kind": "missing",
+        "ba_validation_count": "1",
+    }
